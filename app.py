@@ -57,6 +57,9 @@ mcp = MCPServer(
     instructions=SERVER_INSTRUCTIONS + (
         "- For qChecklists, work on one checklist per inspection visit or work stage. "
         "Create a private draft, use the latest revision for edits, and validate before publishing. "
+        "For public library content, consult list_checklist_classifications, read existing assignments when editing, "
+        "and use set_checklist_classifications with the approved ordered codes (primary first) before publication. "
+        "Do not invent taxonomy codes or confuse technical classifications with functional categories. "
         "Publish or withdraw only when the user requests it.\n"
         if settings.qchecklists_app_id else ""
     ),
