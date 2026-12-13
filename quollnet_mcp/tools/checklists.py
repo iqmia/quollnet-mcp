@@ -183,9 +183,49 @@ async def get_checklist(checklist_id: ChecklistId | None = None,
         return await _request(client, "GET", path)
 
 
+async def list_checklist_classifications() -> dict[str, Any]:
+    """Retrieve the current approved technical division/subdivision dictionary.
+    
+    Construct assignment codes as division.subdivision using the returned keys.
+    These technical classifications are separate from functional categories.
+    Never invent codes; consult this dictionary before assigning them.
+    """
+    async with _checklists_client() as client:
+        return await _request(client, "GET", f"{CHECKLISTS}/classifications")
+
+
+async def get_checklist_classifications(checklist_id: ChecklistId) -> dict[str, Any]:
+    """Read the accessible checklist's ordered technical classifications; first is primary."""
+    async with _checklists_client() as client:
+        return await _request(client, "GET", f"{_detail(checklist_id)}/classifications")
+
+
+ClassificationCode = Annotated[str, Field(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*\.[a-z0-9]+(?:-[a-z0-9]+)*$",
+    description="An approved division.subdivision code from list_checklist_classifications.")]
+
+
+async def set_checklist_classifications(
+    checklist_id: ChecklistId,
+    classifications: Annotated[list[ClassificationCode], Field(
+        description="Complete ordered replacement list: primary first, then secondary. Empty clears all assignments.")],
+) -> dict[str, Any]:
+    """Replace technical classifications on an owned draft or published checklist.
+
+    Fetch the current taxonomy and existing assignments first. Preserve relevant
+    secondary codes unless the user requests removal. This is independent of
+    editorial revisions and does not publish, unpublish or regenerate files.
+    qChecklists validates codes and ownership.
+    """
+    if len(classifications) != len(set(classifications)):
+        raise ToolError("Duplicate classification codes")
+    async with _checklists_client() as client:
+        return await _request(client, "PUT", f"{_detail(checklist_id)}/classifications",
+                              json={"classifications": classifications})
+
+
 async def create_checklist(metadata: ChecklistCreate,
                            items: Annotated[list[ChecklistItemCreate], Field(min_length=1)]) -> dict[str, Any]:
-    """Create a private, unpublished checklist draft with ordered items."""
+    """Create a private, unpublished checklist draft with ordered items. For public library content, assign technical classifications separately using set_checklist_classifications before publishing."""
     payload = metadata.model_dump(exclude_unset=True)
     if "title" not in payload:
         payload["title"] = metadata.name
@@ -272,7 +312,7 @@ async def validate_checklist(checklist_id: ChecklistId) -> dict[str, Any]:
 
 async def publish_checklist(checklist_id: ChecklistId, expected_revision: Revision,
                             visibility: Literal["public", "private"]) -> dict[str, Any]:
-    """Publish the revision returned by validate_checklist and refresh its PDF, Excel and preview."""
+    """Publish the revision returned by validate_checklist and refresh its PDF, Excel and preview. For public library content, check and assign applicable technical classifications before publication."""
     async with _checklists_client() as client:
         return await _request(client, "POST", f"{_detail(checklist_id)}/publish",
                               revision=expected_revision, json={"visibility": visibility})
@@ -406,6 +446,9 @@ def register_checklist_tools(mcp: MCPServer) -> None:
     tools = (
         (search_checklists, True, False),
         (get_checklist, True, False),
+        (list_checklist_classifications, True, False),
+        (get_checklist_classifications, True, False),
+        (set_checklist_classifications, False, True),
         (create_checklist, False, False),
         (update_checklist, False, False),
         (edit_checklist_items, False, True),
