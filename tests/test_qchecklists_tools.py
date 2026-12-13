@@ -28,6 +28,12 @@ class TestChecklistTools(unittest.IsolatedAsyncioTestCase):
                         "file_url": "https://example.test/file/guide.webp", "alt_text": "Guide"}
             elif request.method == "GET" and request.url.path.endswith("/attachments"):
                 data = [{"id": "att-1", "owner_type": "checklist", "owner_id": "cl-1"}]
+            elif request.method == "GET" and request.url.path.endswith("/checklists/classifications"):
+                data = {"hvac": {"name": "HVAC", "subdivisions": {"dampers": "Dampers"}}}
+            elif request.method == "GET" and request.url.path.endswith("/cl-1/classifications"):
+                data = {"classifications": ["hvac.dampers"]}
+            elif request.method == "PUT" and request.url.path.endswith("/cl-1/classifications"):
+                data = json.loads(request.content)
             elif request.method == "GET" and request.url.path.endswith("/cl-1"):
                 data = {"revision": REVISION, "is_posted": False, "hero_image": None,
                         "call_to_action_urls": [{"text": "Download PDF", "url": "https://example.test/auto.pdf"}], "items": [
@@ -252,19 +258,52 @@ class TestChecklistTools(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.requests[0].url.path, "/chk/v1/checklists/cl-1/publish")
         self.assertEqual(self.requests[0].headers["If-Match"], f'"{REVISION}"')
 
-    async def test_all_thirteen_tools_have_oauth_and_correct_read_only_hints(self):
+    async def test_classification_taxonomy_and_current_assignments(self):
+        taxonomy = await tools.list_checklist_classifications()
+        self.assertEqual(taxonomy["data"]["hvac"]["subdivisions"]["dampers"], "Dampers")
+        self.assertEqual(self.requests[-1].url.path, "/chk/v1/checklists/classifications")
+        result = await tools.get_checklist_classifications("cl-1")
+        self.assertEqual(result["data"], {"classifications": ["hvac.dampers"]})
+        self.assertEqual(self.requests[-1].url.path, "/chk/v1/checklists/cl-1/classifications")
+        for request in self.requests:
+            self.assertEqual(request.headers["Authorization"], "Bearer checklists-user-token")
+
+    async def test_classification_replacement_preserves_order_and_needs_no_revision(self):
+        codes = ["hvac.dampers", "fire-protection.passive-fire-protection"]
+        result = await tools.set_checklist_classifications("cl-1", codes)
+        self.assertEqual(result["data"], {"classifications": codes})
+        request = self.requests[-1]
+        self.assertEqual(request.method, "PUT")
+        self.assertEqual(request.url.path, "/chk/v1/checklists/cl-1/classifications")
+        self.assertEqual(json.loads(request.content), {"classifications": codes})
+        self.assertNotIn("If-Match", request.headers)
+        self.assertEqual(len(self.requests), 1)
+        await tools.set_checklist_classifications("cl-1", [])
+        self.assertEqual(json.loads(self.requests[-1].content), {"classifications": []})
+
+    async def test_classification_duplicate_codes_rejected_without_write(self):
+        with self.assertRaisesRegex(Exception, "Duplicate classification codes"):
+            await tools.set_checklist_classifications("cl-1", ["hvac.dampers", "hvac.dampers"])
+        self.assertEqual(self.requests, [])
+
+    async def test_all_sixteen_tools_have_oauth_and_correct_read_only_hints(self):
         server = MCPServer("checklists-test")
         tools.register_checklist_tools(server)
         registered = {tool.name: tool for tool in await server.list_tools()}
         self.assertEqual(set(registered), {
             "search_checklists", "get_checklist", "create_checklist", "update_checklist",
+            "list_checklist_classifications", "get_checklist_classifications", "set_checklist_classifications",
             "edit_checklist_items", "validate_checklist", "publish_checklist", "unpublish_checklist",
             "list_checklist_files", "add_checklist_file", "remove_checklist_file",
             "set_checklist_hero", "set_checklist_cta",
         })
         for name, tool in registered.items():
             self.assertEqual(tool.annotations.read_only_hint,
-                             name in {"search_checklists", "get_checklist", "validate_checklist", "list_checklist_files"})
+                             name in {"search_checklists", "get_checklist", "validate_checklist", "list_checklist_files",
+                                      "list_checklist_classifications", "get_checklist_classifications"})
+            if name == "set_checklist_classifications":
+                self.assertTrue(tool.annotations.destructive_hint)
+                self.assertEqual(set(tool.input_schema["required"]), {"checklist_id", "classifications"})
             if name == "add_checklist_file":
                 self.assertEqual(tool.meta["openai/fileParams"], ["file"])
                 schema = tool.input_schema["$defs"]["FileInput"]
