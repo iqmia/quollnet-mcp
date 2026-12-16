@@ -395,3 +395,37 @@ Decimal amounts and resolved product snapshots under data.lines, separately from
 The backend revalidates all posting/issuance paths; final PDFs use the canonical line projection.
 Deploy the QEntries backend migration `0008` before this MCP branch, then refresh connector tools.
 No QTypeset API change is required. See QEntries docs/products-and-lines.md for the payload and money policy.
+
+## QSupport (optional)
+
+Set these environment variables:
+
+```dotenv
+QSUPPORT_APP_ID=<registered QSupport QAuth app UUID>
+QSUPPORT_BASE_URL=https://support.quollnet.com
+QSUPPORT_TIMEOUT_SECONDS=15
+QSUPPORT_PUBLIC_ENABLED=true
+QSUPPORT_PLUGIN_URL=
+```
+
+The existing authenticated `/mcp` resource gains QSupport tools when
+QSUPPORT_APP_ID is set: list authorized apps, get/update safe settings, view
+AI usage, create/edit/publish knowledge (including overview), search/read
+conversations, queue human replies, add notes, pause/resume/escalate/resolve/
+reopen and review failed/uncertain delivery. Enable **Allow access through
+Quollnet MCP** for QSupport in QAuth. Each private request exchanges the
+connected identity for a QSupport app token; QSupport enforces current
+membership and roles. Mailbox credentials, connection testing and attachments
+remain in the QSupport browser interface.
+
+With QSUPPORT_PUBLIC_ENABLED=true, run `combined_app:app` to expose the
+separate anonymous MCP resource at https://mcp.quollnet.com/support.
+Its only tools are list_support_apps, get_support_app, search_support_knowledge
+and get_support_article. No bearer exchange, writes, customer tickets or AI
+provider call. QSupport must have public help enabled on each app and publish
+customer-safe knowledge. A public help guide is at
+https://mcp.quollnet.com/support-help. Set QSUPPORT_PLUGIN_URL to the approved
+public plugin URL once available; the guide links to it. Until then, users
+need a compatible MCP client that permits adding a no-auth server. Configure
+reverse-proxy rate limiting on /support and QSupport's /api/public/apps before
+public rollout. Apply the QSupport migration and deploy the backend first.

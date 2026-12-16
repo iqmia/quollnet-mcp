@@ -26,6 +26,11 @@ class Settings:
     qchecklists_app_id: str = ""
     qchecklists_base_url: str = "https://quollnet.com/chk"
     qchecklists_timeout_seconds: float = 180
+    qsupport_app_id: str = ""
+    qsupport_base_url: str = "https://support.quollnet.com"
+    qsupport_timeout_seconds: float = 15
+    qsupport_public_enabled: bool = False
+    qsupport_plugin_url: str = ""
     qledger_enabled: bool = False
     qledger_app_id: str = ""
     qledger_base_url: str = ""
@@ -84,7 +89,15 @@ def get_settings() -> Settings:
     if not math.isfinite(qchecklists_timeout) or qchecklists_timeout <= 0:
         raise ValueError("QCHECKLISTS_TIMEOUT_SECONDS must be finite and positive")
 
+    qsupport_timeout = float(os.getenv("QSUPPORT_TIMEOUT_SECONDS", "15"))
+    if not math.isfinite(qsupport_timeout) or qsupport_timeout <= 0:
+        raise ValueError("QSUPPORT_TIMEOUT_SECONDS must be finite and positive")
     return Settings(
+        qsupport_app_id=os.getenv("QSUPPORT_APP_ID", "").strip(),
+        qsupport_base_url=os.getenv("QSUPPORT_BASE_URL", "https://support.quollnet.com").rstrip("/"),
+        qsupport_timeout_seconds=qsupport_timeout,
+        qsupport_public_enabled=os.getenv("QSUPPORT_PUBLIC_ENABLED", "false").lower() == "true",
+        qsupport_plugin_url=os.getenv("QSUPPORT_PLUGIN_URL", "").strip(),
         qchecklists_app_id=qchecklists_app_id,
         qchecklists_base_url=os.getenv("QCHECKLISTS_BASE_URL", "https://quollnet.com/chk"),
         qchecklists_timeout_seconds=qchecklists_timeout,

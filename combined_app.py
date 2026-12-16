@@ -7,11 +7,13 @@ resources from one process and one shared backend-client pool.
 
 from collections.abc import AsyncGenerator
 from contextlib import AsyncExitStack, asynccontextmanager
+from html import escape
+from urllib.parse import urlsplit
 
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import HTMLResponse, JSONResponse
 from starlette.routing import Mount, Route
 
 import app as legacy
@@ -87,6 +89,7 @@ async def cashflowpot_protected_resource_metadata(_: Request) -> JSONResponse:
 def build_combined_app(configuration):
     """Assemble optional QLedger alongside the unchanged existing MCP surfaces."""
     qledger_mcp = None
+    public_support_mcp = None
     routes = [
         Route("/health", legacy.health, methods=["GET"]),
         Route(
@@ -131,6 +134,45 @@ def build_combined_app(configuration):
             Mount("/qledger", app=qledger_http_app),
         ]
         paths.append("/qledger")
+    if configuration.qsupport_public_enabled:
+        from quollnet_mcp.qsupport.tools import build_public_support_server
+
+        public_support_mcp = build_public_support_server(configuration)
+        public_http_app = public_support_mcp.streamable_http_app(
+            streamable_http_path="/", json_response=True, stateless_http=True,
+            max_request_body_size=64 * 1024,
+            transport_security=TransportSecuritySettings(
+                enable_dns_rebinding_protection=True,
+                allowed_hosts=["mcp.quollnet.com", "mcp.quollnet.com:*"],
+                allowed_origins=["https://chatgpt.com"],
+            ),
+        )
+
+        async def support_help(_: Request) -> HTMLResponse:
+            plugin = configuration.qsupport_plugin_url
+            parsed = urlsplit(plugin)
+            link = (f'<p><a href="{escape(plugin, quote=True)}">Open the Quollnet Support plugin in ChatGPT</a></p>'
+                    if parsed.scheme == "https" and parsed.hostname and not parsed.username and not parsed.password
+                    else "")
+            return HTMLResponse(
+                '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+                '<meta name="viewport" content="width=device-width, initial-scale=1">'
+                '<title>Quollnet Support</title></head><body><main>'
+                '<h1>Quollnet Support</h1><p>Ask questions about supported Quollnet applications '
+                'using your own AI assistant. No Quollnet login is required for public knowledge.</p>'
+                + link +
+                '<p>For compatible MCP clients, add this server address:</p>'
+                '<p><code>https://mcp.quollnet.com/support</code></p>'
+                '<p>Choose no authentication. Then ask your assistant about the application by name. '
+                'Availability of custom MCP connections depends on your AI client and plan.</p>'
+                '<p>This service provides public documentation only. For account-specific issues, '
+                'continue your existing support email conversation.</p></main></body></html>',
+                headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+            )
+
+        routes += [Route("/support-help", support_help, methods=["GET"]),
+                   Mount("/support", app=public_http_app)]
+        paths.append("/support")
     routes += [
         Mount("/cashflowpot", app=_cashflowpot_http_app),
         Mount("/", app=legacy.mcp_http_app),
@@ -146,12 +188,15 @@ def build_combined_app(configuration):
                 await stack.enter_async_context(qledger_client)
             await stack.enter_async_context(legacy.mcp.session_manager.run())
             await stack.enter_async_context(cashflowpot_mcp.session_manager.run())
+            if public_support_mcp is not None:
+                await stack.enter_async_context(public_support_mcp.session_manager.run())
             if qledger_mcp is not None:
                 await stack.enter_async_context(qledger_mcp.session_manager.run())
             yield
 
     application = Starlette(routes=routes, lifespan=lifespan)
     application.state.qledger_mcp = qledger_mcp
+    application.state.public_support_mcp = public_support_mcp
     application.add_middleware(
         CanonicalCashflowPotPathMiddleware, resource_paths=tuple(paths)
     )

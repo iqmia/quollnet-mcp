@@ -62,6 +62,12 @@ mcp = MCPServer(
         "Do not invent taxonomy codes or confuse technical classifications with functional categories. "
         "Publish or withdraw only when the user requests it.\n"
         if settings.qchecklists_app_id else ""
+    ) + (
+        "- QSupport: list authorized apps and locate the exact article or conversation first. "
+        "Use latest article revisions; publish or send real customer replies only when explicitly requested. "
+        "Conversation replies are queued on behalf of the logged-in user and pause AI. "
+        "Respect QSupport role checks and do not disclose confidential staff or customer data.\n"
+        if settings.qsupport_app_id else ""
     ),
     token_verifier=QAuthTokenVerifier(
         issuer_url=settings.qauth_issuer_url,
@@ -78,6 +84,9 @@ mcp = MCPServer(
 register_article_lifecycle_tools(mcp)
 if settings.qchecklists_app_id:
     register_checklist_tools(mcp)
+if settings.qsupport_app_id:
+    from quollnet_mcp.qsupport.tools import register_private_support_tools
+    register_private_support_tools(mcp, settings)
 
 # Define a function to return the current service status, including the service 
 # name, version, and status.
